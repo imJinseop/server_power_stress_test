@@ -1,5 +1,11 @@
 #define _GNU_SOURCE
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+#else
+#error "cpu_power_stress supports only x86-64 and AArch64"
+#endif
 #include <omp.h>
 #include <sched.h>
 #include <stdio.h>
@@ -37,6 +43,7 @@ int main(int argc, char **argv) {
         sched_setaffinity(0, sizeof(set), &set);
         while (now_sec() < start) sched_yield();
 
+#if defined(__x86_64__) || defined(_M_X64)
         __m512d a0 = _mm512_set1_pd(0.11 + id * 1e-6);
         __m512d a1 = _mm512_set1_pd(0.22), a2 = _mm512_set1_pd(0.33);
         __m512d a3 = _mm512_set1_pd(0.44), a4 = _mm512_set1_pd(0.55);
@@ -65,6 +72,33 @@ int main(int argc, char **argv) {
                                     _mm512_add_pd(sum45, sum67));
         volatile double sink = _mm512_reduce_add_pd(sum);
         (void)sink;
+#elif defined(__aarch64__)
+        float64x2_t a0 = vdupq_n_f64(0.11 + id * 1e-6);
+        float64x2_t a1 = vdupq_n_f64(0.22), a2 = vdupq_n_f64(0.33);
+        float64x2_t a3 = vdupq_n_f64(0.44), a4 = vdupq_n_f64(0.55);
+        float64x2_t a5 = vdupq_n_f64(0.66), a6 = vdupq_n_f64(0.77);
+        float64x2_t a7 = vdupq_n_f64(0.88);
+        const float64x2_t x = vdupq_n_f64(0.999999);
+        const float64x2_t y = vdupq_n_f64(0.000001);
+        while (now_sec() < end) {
+            for (int i = 0; i < 400000; ++i) {
+                a0 = vfmaq_f64(y, a0, x); a1 = vfmaq_f64(y, a1, x);
+                a2 = vfmaq_f64(y, a2, x); a3 = vfmaq_f64(y, a3, x);
+                a4 = vfmaq_f64(y, a4, x); a5 = vfmaq_f64(y, a5, x);
+                a6 = vfmaq_f64(y, a6, x); a7 = vfmaq_f64(y, a7, x);
+            }
+            __asm__ volatile ("" : "+w"(a0), "+w"(a1), "+w"(a2), "+w"(a3),
+                                  "+w"(a4), "+w"(a5), "+w"(a6), "+w"(a7));
+        }
+        float64x2_t sum01 = vaddq_f64(a0, a1);
+        float64x2_t sum23 = vaddq_f64(a2, a3);
+        float64x2_t sum45 = vaddq_f64(a4, a5);
+        float64x2_t sum67 = vaddq_f64(a6, a7);
+        float64x2_t sum = vaddq_f64(vaddq_f64(sum01, sum23),
+                                    vaddq_f64(sum45, sum67));
+        volatile double sink = vaddvq_f64(sum);
+        (void)sink;
+#endif
     }
     return 0;
 }

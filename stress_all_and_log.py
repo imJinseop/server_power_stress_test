@@ -2,6 +2,7 @@
 
 import csv
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -49,16 +50,25 @@ def build_if_needed(source, binary, command):
 
 
 def build_stress_programs():
-    """Build the AVX-512 CPU and CUDA GPU stress programs."""
+    """Build the native CPU and CUDA GPU stress programs."""
     gcc = shutil.which("gcc")
     if not gcc:
         raise RuntimeError("gcc was not found")
 
     os.makedirs(BUILD_DIR, exist_ok=True)
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        cpu_flags = ["-mavx512f", "-mfma"]
+    elif machine in ("aarch64", "arm64"):
+        # Advanced SIMD and FP64 FMA are part of the AArch64 baseline ISA.
+        cpu_flags = []
+    else:
+        raise RuntimeError(f"unsupported CPU architecture: {machine}")
+
     build_if_needed(
         CPU_SOURCE,
         CPU_BINARY,
-        [gcc, "-O3", "-mavx512f", "-mfma", "-fopenmp", CPU_SOURCE, "-o", CPU_BINARY],
+        [gcc, "-O3", *cpu_flags, "-fopenmp", CPU_SOURCE, "-o", CPU_BINARY],
     )
     build_if_needed(
         GPU_SOURCE,
@@ -180,7 +190,9 @@ def main():
         authenticate_sudo()
         build_stress_programs()
         print("=== Maximum CPU/GPU Power Stress ===")
-        print("[CPU] All online CPUs: AVX-512 FMA")
+        machine = platform.machine().lower()
+        cpu_method = "AVX-512 FMA" if machine in ("x86_64", "amd64") else "ARM NEON FMA"
+        print(f"[CPU] All online CPUs: {cpu_method}")
         print("[GPU] All CUDA GPUs: FP16 BMM [8, 8192, 8192]")
         run_stress_test()
         print("=== All tasks finished ===")
