@@ -1,0 +1,3 @@
+__pycache__
+.stress_build
+dcmi_power_log_*.csv
